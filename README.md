@@ -7,7 +7,7 @@ How long until real users can connect to your integration? Registering an OAuth 
 
 Every guide gives difficulty, time to first token and time to production (approval waits included), steps tagged by who does them (agent, you, provider), requirements, nuances, blockers with fixes, and an evidence table that marks each claim **tested**, **sourced** or **uncertain**.
 
-Live: _added after deploy_
+**Live:** https://oauth-setup-guides-phi.vercel.app · try the agent: https://oauth-setup-guides-phi.vercel.app/generate?app=Spotify
 
 ## Run it
 
