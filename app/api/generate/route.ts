@@ -77,30 +77,33 @@ export async function POST(req: Request) {
         const budget = new Budget();
         /* What the tools returned, kept compact: the writer's fallback if the model hits the step cap before writing notes. */
         const trail: string[] = [];
-        const research = streamText({
+        let goodReads = 0;
+        let probes = 0;
+        const prompt = `Service to research: ${app}\n\nFor calibration, guides already in our library cover: ${library.map((g) => `${g.name} (${g.verdict.difficulty})`).join(", ")}.`;
+        const tools = {
+          search: searchTool(budget, app),
+          read: readTool(budget),
+          probe: tool({
+            description:
+              "Open a URL like a signed-out developer would (follows redirects). Use it on the app-registration console and review/pricing pages to see what is really there.",
+            inputSchema: z.object({ url: z.string().describe("https URL to open") }),
+            execute: async ({ url }) => budget.take(await probe(url)),
+          }),
+        };
+        const common = {
           model: researchModel(),
           system: RESEARCH_SYSTEM,
-          prompt: `Service to research: ${app}\n\nFor calibration, guides already in our library cover: ${library.map((g) => `${g.name} (${g.verdict.difficulty})`).join(", ")}.`,
-          tools: {
-            search: searchTool(budget, app),
-            read: readTool(budget),
-            probe: tool({
-              description:
-                "Open a URL like a signed-out developer would (follows redirects). Use it on the app-registration console and review/pricing pages to see what is really there.",
-              inputSchema: z.object({ url: z.string().describe("https URL to open") }),
-              execute: async ({ url }) => budget.take(await probe(url)),
-            }),
-          },
+          tools,
           stopWhen: [isStepCount(RESEARCH_STEPS), budget.done],
           providerOptions: PROVIDER_OPTIONS,
           maxRetries: 1,
-          abortSignal: AbortSignal.timeout(110_000),
-          onStepFinish: (step) =>
+          onStepFinish: (step: { finishReason: string; toolCalls: { toolName: string }[]; text: string }) =>
             console.log(
               `[research] ${app} step done: finish=${step.finishReason} tools=${step.toolCalls.map((t) => t.toolName).join(",") || "-"} text=${step.text.length}ch t=${Math.round((Date.now() - t0) / 1000)}s`,
             ),
-        });
+        };
 
+        const consume = async (research: ReturnType<typeof streamText<typeof tools>>) => {
         for await (const part of research.fullStream) {
           if (part.type === "error") {
             // Surface the provider's own message (e.g. gateway credit or rate limits) instead of a generic "no output".
@@ -123,9 +126,11 @@ export async function POST(req: Request) {
           } else if (part.type === "tool-result" && part.toolName === "read") {
             const r = part.output as Awaited<ReturnType<typeof readPage>>;
             trail.push(`READ ${r.url} status ${r.status ?? "-"}${r.error ? ` error ${r.error}` : ""}: ${r.text.slice(0, 600)}`);
+            if (r.text.length > 300) goodReads++;
             if (r.text) send({ type: "source", url: r.url, title: r.title ?? r.url });
           } else if (part.type === "tool-result" && part.toolName === "probe") {
             const r = part.output as Awaited<ReturnType<typeof probe>>;
+            if (r.status) probes++;
             trail.push(
               `PROBE ${r.requested} -> ${r.finalUrl ?? "-"} status ${r.status ?? "-"}${r.looksLikeLogin ? " (sign-in wall)" : ""}${r.title ? ` title "${r.title}"` : ""}${r.error ? ` error ${r.error}` : ""}`,
             );
@@ -145,7 +150,36 @@ export async function POST(req: Request) {
             }
           }
         }
-        const written = (await research.text).trim();
+        };
+
+        const first = streamText({ ...common, prompt, abortSignal: AbortSignal.timeout(110_000) });
+        await consume(first);
+        let written = (await first.text).trim();
+
+        /* Small models tend to stop after a search or two. If the evidence is thin and there is time, send it back once. */
+        if (PROVIDER !== "free" && (goodReads < 3 || probes < 1) && Date.now() - t0 < 70_000) {
+          send({
+            type: "status",
+            phase: "research",
+            message: `Only ${goodReads} pages read and ${probes} probes so far; continuing research…`,
+          });
+          console.log(`[research] ${app} continuing: reads=${goodReads} probes=${probes}`);
+          const slug = app.toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split(/[./\s]/)[0];
+          const second = streamText({
+            ...common,
+            messages: [
+              { role: "user", content: prompt },
+              ...(await first.response).messages,
+              {
+                role: "user",
+                content: `So far you have read ${goodReads} official pages successfully and probed ${probes} URLs. That is not enough. Read official ${app} developer docs on OAuth, app registration, scopes, and review / marketplace listing (try URLs such as https://developers.${slug}.com or https://${slug}.com/developers if search is unhelpful), probe the app-registration console, then write your notes covering (a)-(f).`,
+              },
+            ],
+            abortSignal: AbortSignal.timeout(90_000),
+          });
+          await consume(second);
+          written = (await second.text).trim() || written;
+        }
         const notes = (
           written.length > 200 ? written : `${written}\n\nRaw research trail (no notes were written; use only what these show):\n${trail.join("\n")}`
         ).slice(0, NOTES_LIMIT);
