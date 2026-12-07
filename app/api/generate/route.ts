@@ -75,6 +75,11 @@ export async function POST(req: Request) {
         });
 
         for await (const part of research.fullStream) {
+          if (part.type === "error") {
+            // Surface the provider's own message (e.g. gateway credit or rate limits) instead of a generic "no output".
+            const err = part.error;
+            throw new Error(err instanceof Error ? err.message : String(err));
+          }
           if (part.type === "tool-call") {
             const input = part.input as Record<string, unknown>;
             if (part.toolName === "search") {
