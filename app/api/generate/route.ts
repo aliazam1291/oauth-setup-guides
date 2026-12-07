@@ -95,6 +95,7 @@ export async function POST(req: Request) {
             const err = part.error;
             throw new Error(err instanceof Error ? err.message : String(err));
           }
+          if (part.type === "tool-call") console.log(`[research] tool-call ${part.toolName} t=${Math.round((Date.now() - t0) / 1000)}s`);
           if (part.type === "tool-call") {
             const input = part.input as Record<string, unknown>;
             if (part.toolName === "search") {

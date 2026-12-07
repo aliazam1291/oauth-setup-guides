@@ -106,11 +106,18 @@ export async function webSearch(
     ["duckduckgo-lite", duckduckgoLite],
     ["bing", bing],
   ] as const) {
+    const t = Date.now();
     try {
-      const results = relevant(await fn(query, max * 2), app).slice(0, max);
+      const raw = await Promise.race([
+        fn(query, max * 2),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timed out")), 6_000)),
+      ]);
+      const results = relevant(raw, app).slice(0, max);
+      console.log(`[search] ${engine} "${query}" raw=${raw.length} kept=${results.length} ${Date.now() - t}ms`);
       if (results.length) return { query, engine, results };
       errors.push(`${engine}: no relevant results`);
     } catch (e) {
+      console.log(`[search] ${engine} "${query}" failed after ${Date.now() - t}ms: ${e instanceof Error ? e.message : e}`);
       errors.push(`${engine}: ${e instanceof Error ? e.message : "failed"}`);
     }
   }
