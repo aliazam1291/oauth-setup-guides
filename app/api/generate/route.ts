@@ -34,14 +34,26 @@ Work like an integrations engineer:
 3. Use the probe tool on the app-registration / developer-console URL (and any review or pricing page) to see what a signed-out developer actually hits. Probe results are your only "tested" evidence.
 4. Look for forum or blog reports of real-world wait times and rejection reasons; treat them as uncertain.
 
-Do not write your notes until you have read at least two official provider pages and probed the app-registration console. Prefer official provider domains. Note the exact URL for every fact. If something is unclear or contradicted, say so instead of guessing.
-Finish with compact research notes: facts with URLs, what each probe showed, contradictions, and open questions.`;
+Your notes must cover each of these, or say plainly that you could not find it:
+(a) where an OAuth app is registered (console URL) and what the form asks for;
+(b) redirect URIs, scopes and any scope tiers (sensitive/restricted, admin-only);
+(c) the authorize and token endpoints, token lifetime and refresh;
+(d) what is needed before ANY user can connect: review, verification, security assessment, marketplace listing, partner or paid plan, and stated timelines;
+(e) limits for apps before review (user caps, rate limits, test users), and costs;
+(f) common errors or rejection reasons and how to fix them.
+
+Do not write your notes until you have read at least four official provider pages and probed at least one app-registration or console URL. Prefer official provider domains. Note the exact URL for every fact. If something is unclear or contradicted, say so instead of guessing.
+Finish with research notes organised under (a)-(f): facts with URLs, what each probe showed, contradictions, and open questions.`;
 
 const WRITER_SYSTEM = `You turn research notes into a setup guide for developers. Be concrete and honest.
 Rules:
 - Only use facts in the notes. If the notes do not support a claim, leave it out or put it in evidence as "uncertain".
 - evidence.status: "tested" ONLY for what a probe observed (say what it showed); "sourced" for facts stated on an official provider page (give the URL); "uncertain" for forums, blogs, inference or contradictions.
 - Steps run from zero to production, with owner: agent (an agent can do or draft it), you (needs the developer: login, legal, payment, judgement), provider (waiting on the provider).
+- Steps: 6-10, from creating the developer account to the first real user connecting. Cover registering the app, redirect URIs and scopes, implementing the authorize and token exchange, refresh handling, testing with your own account, then whatever gates production (review, verification, listing, or "none required"). Each detail names the exact screen, field or endpoint from the notes.
+- Blockers: 2-4, the errors or rejections a developer will actually hit (redirect URI mismatch, scope not approved, review rejection...), each with its fix.
+- Nuances: 3-6 things that change the plan. agentCan / youTakeOver: 3-5 concrete items each.
+- Evidence: 5-8 load-bearing claims. Every probe in the notes becomes a "tested" item that says what was observed.
 - Times are ranges and say what drives them. Never invent a review SLA.
 - checkedOn = ${today()}.
 Return the guide as one JSON object that matches the schema.`;
