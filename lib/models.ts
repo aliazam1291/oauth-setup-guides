@@ -35,7 +35,8 @@ const pollinations = createOpenAICompatible({
 });
 
 const DEFAULTS: Record<Provider, string> = {
-  gemini: "gemini-3.8-flash",
+  /* Free tier on 7 Dec 2026: Flash Lite allows 15 RPM / 500 RPD; 3.8 Flash only 5 RPM / 20 RPD (~2 guides a day). */
+  gemini: "gemini-3.5-flash-lite",
   gateway: "anthropic/claude-sonnet-5.5",
   free: "openai",
 };
@@ -47,9 +48,11 @@ function model(id: string | undefined): LanguageModel {
   return pollinations(name);
 }
 
-/** Gemini thinks at length by default; for a research loop under a 300 s cap, low is plenty. */
+/** Optional Gemini thinking level (THINKING_LEVEL); levels differ by model, so none is sent unless set. */
 export const PROVIDER_OPTIONS =
-  PROVIDER === "gemini" ? { google: { thinkingConfig: { thinkingLevel: (process.env.THINKING_LEVEL ?? "low") as "low" } } } : undefined;
+  PROVIDER === "gemini" && process.env.THINKING_LEVEL
+    ? { google: { thinkingConfig: { thinkingLevel: process.env.THINKING_LEVEL as "low" } } }
+    : undefined;
 
 export const researchModel = () => model(process.env.RESEARCH_MODEL);
 export const writerModel = () => model(process.env.WRITER_MODEL);

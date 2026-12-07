@@ -1,4 +1,4 @@
-# OAuth setup guides
+﻿# OAuth setup guides
 
 How long until real users can connect to your integration? Registering an OAuth app takes minutes; getting it approved so that anyone can connect can take months. This app answers that question per provider.
 
@@ -20,7 +20,7 @@ The library works with no configuration. The live agent picks its model from the
 
 | Setting | Model | Needs |
 |---|---|---|
-| `GOOGLE_GENERATIVE_AI_API_KEY` set (recommended) | `gemini-3.8-flash` on Google's free tier | A key from [AI Studio](https://aistudio.google.com/apikey); no billing account |
+| `GOOGLE_GENERATIVE_AI_API_KEY` set (recommended) | `gemini-3.5-flash-lite` on Google's free tier (15 requests a minute, 500 a day) | A key from [AI Studio](https://aistudio.google.com/apikey); no billing account |
 | `MODEL_PROVIDER=gateway` | `anthropic/claude-sonnet-5.5` via the [Vercel AI Gateway](https://vercel.com/docs/ai-gateway), with its Parallel search | Gateway credit on the Vercel team (OIDC on Vercel, `AI_GATEWAY_API_KEY` locally) |
 | nothing set | A keyless model from Pollinations | Nothing, but it is small, rate limited and capped at ~16k characters of prompt, so runs are budgeted tightly and can fail |
 
@@ -50,7 +50,7 @@ Typing an app that is already in the library (say "gmail") still runs the agent,
 - **"Tested" means observed.** For curated guides, that is what I saw in a browser on 6 Dec 2026 (signed-out pages, or signed-in wizards walked to the first screen without creating anything). For the agent, it is only what `probe` returned. A doc saying something is *sourced*; a forum saying it is *uncertain*.
 - **Two times, not one.** "First working token" and "any user can connect" are the numbers a developer plans with, and they diverge hugely (Google: 20 minutes against several weeks of review).
 - **Owner per step.** Agent / you / provider makes the hand-off visible: what to automate, what needs a human with a login or a signature, and what is simply waiting.
-- **Sharing without a database.** A generated guide is compressed into the URL fragment (`/g#d=…`, lz-string). Nothing is stored, nothing to secure, and the fragment never reaches the server. The cost is long URLs.
+- **Sharing without a database.** A generated guide is compressed into the URL fragment (`/g#d=â€¦`, lz-string). Nothing is stored, nothing to secure, and the fragment never reaches the server. The cost is long URLs.
 - **Five apps for spread rather than more apps.** Each one represents a different kind of friction: none, a distribution penalty, verification plus a security audit, mandatory review, and money.
 
 ## Limitations
