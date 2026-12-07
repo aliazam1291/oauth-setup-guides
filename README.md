@@ -1,4 +1,4 @@
-﻿# OAuth setup guides
+# OAuth setup guides
 
 How long until real users can connect to your integration? Registering an OAuth app takes minutes; getting it approved so that anyone can connect can take months. This app answers that question per provider.
 
@@ -50,7 +50,7 @@ Typing an app that is already in the library (say "gmail") still runs the agent,
 - **"Tested" means observed.** For curated guides, that is what I saw in a browser on 6 Dec 2026 (signed-out pages, or signed-in wizards walked to the first screen without creating anything). For the agent, it is only what `probe` returned. A doc saying something is *sourced*; a forum saying it is *uncertain*.
 - **Two times, not one.** "First working token" and "any user can connect" are the numbers a developer plans with, and they diverge hugely (Google: 20 minutes against several weeks of review).
 - **Owner per step.** Agent / you / provider makes the hand-off visible: what to automate, what needs a human with a login or a signature, and what is simply waiting.
-- **Sharing without a database.** A generated guide is compressed into the URL fragment (`/g#d=â€¦`, lz-string). Nothing is stored, nothing to secure, and the fragment never reaches the server. The cost is long URLs.
+- **Sharing without a database.** A generated guide is compressed into the URL fragment (`/g#d=…`, lz-string). Nothing is stored, nothing to secure, and the fragment never reaches the server. The cost is long URLs.
 - **Five apps for spread rather than more apps.** Each one represents a different kind of friction: none, a distribution penalty, verification plus a security audit, mandatory review, and money.
 
 ## Limitations
