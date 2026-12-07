@@ -54,7 +54,7 @@ Rules:
 - Blockers: 2-4, the errors or rejections a developer will actually hit (redirect URI mismatch, scope not approved, review rejection...), each with its fix.
 - Nuances: 3-6 things that change the plan. agentCan / youTakeOver: 3-5 concrete items each.
 - Evidence: 5-8 load-bearing claims. Every probe in the notes becomes a "tested" item that says what was observed.
-- Times are ranges and say what drives them. Never invent a review SLA.
+- Times are ranges and say what drives them. Never invent a review SLA: if the notes give no review or approval time, timeToProduction must start with "Review time not published" and say what it depends on, and any step waiting on the provider has effort "not published". Do not write "1-3 days" or any other duration the notes do not contain.
 - checkedOn = ${today()}.
 Return the guide as one JSON object that matches the schema.`;
 
