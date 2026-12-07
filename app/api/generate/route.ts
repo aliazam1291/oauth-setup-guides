@@ -1,13 +1,15 @@
-import { gateway, isStepCount, streamObject, streamText, tool } from "ai";
+import { isStepCount, streamObject, streamText, tool } from "ai";
 import { z } from "zod";
 import { GuideSchema } from "@/lib/schema";
 import { library } from "@/lib/guides";
 import { probe, linkStatus } from "@/lib/probe";
+import { Budget, MODEL_LABEL, NOTES_LIMIT, RESEARCH_STEPS, readTool, researchModel, searchTool, writerModel } from "@/lib/models";
+import type { readPage } from "@/lib/probe";
+import { PROVIDER } from "@/lib/models";
+
+const GUIDE_JSON_SCHEMA = JSON.stringify(z.toJSONSchema(GuideSchema));
 
 export const maxDuration = 300;
-
-const RESEARCH_MODEL = process.env.RESEARCH_MODEL ?? "anthropic/claude-sonnet-5.5";
-const WRITER_MODEL = process.env.WRITER_MODEL ?? "anthropic/claude-sonnet-5.5";
 
 /* Best-effort abuse guard for a public demo: a few runs per IP per hour. */
 const hits = new Map<string, number[]>();
@@ -27,7 +29,7 @@ const RESEARCH_SYSTEM = `You research what it takes for a developer to get an OA
 Today is ${today()}.
 
 Work like an integrations engineer:
-1. Find the provider's official developer docs: where apps are registered, the OAuth flow, scopes, token lifetimes.
+1. Find the provider's official developer docs: where apps are registered, the OAuth flow, scopes, token lifetimes. Use search with short plain queries; then use read on the most relevant official pages (you may also read likely docs URLs directly, e.g. https://developers.<app>.com, if search returns nothing).
 2. Find what gates production: app review, verification, security assessment, marketplace listing, partner programmes, paid plans, rate limits for unreviewed apps. Find stated review times.
 3. Use the probe tool on the app-registration / developer-console URL (and any review or pricing page) to see what a signed-out developer actually hits. Probe results are your only "tested" evidence.
 4. Look for forum or blog reports of real-world wait times and rejection reasons; treat them as uncertain.
@@ -41,7 +43,8 @@ Rules:
 - evidence.status: "tested" ONLY for what a probe observed (say what it showed); "sourced" for facts stated on an official provider page (give the URL); "uncertain" for forums, blogs, inference or contradictions.
 - Steps run from zero to production, with owner: agent (an agent can do or draft it), you (needs the developer: login, legal, payment, judgement), provider (waiting on the provider).
 - Times are ranges and say what drives them. Never invent a review SLA.
-- checkedOn = ${today()}.`;
+- checkedOn = ${today()}.
+Return the guide as one JSON object that matches the schema.`;
 
 export async function POST(req: Request) {
   const { query } = (await req.json().catch(() => ({}))) as { query?: string };
@@ -56,22 +59,26 @@ export async function POST(req: Request) {
     async start(controller) {
       const send = (event: Record<string, unknown>) => controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
       try {
-        send({ type: "status", phase: "research", message: `Researching ${app}…` });
+        send({ type: "status", phase: "research", message: `Researching ${app}… (${MODEL_LABEL})` });
 
+        const budget = new Budget();
+        /* What the tools returned, kept compact: the writer's fallback if the model hits the step cap before writing notes. */
+        const trail: string[] = [];
         const research = streamText({
-          model: gateway(RESEARCH_MODEL),
+          model: researchModel(),
           system: RESEARCH_SYSTEM,
           prompt: `Service to research: ${app}\n\nFor calibration, guides already in our library cover: ${library.map((g) => `${g.name} (${g.verdict.difficulty})`).join(", ")}.`,
           tools: {
-            search: gateway.tools.parallelSearch({ mode: "fast", maxResults: 6 }),
+            search: searchTool(budget, app),
+            read: readTool(budget),
             probe: tool({
               description:
                 "Open a URL like a signed-out developer would (follows redirects). Use it on the app-registration console and review/pricing pages to see what is really there.",
               inputSchema: z.object({ url: z.string().describe("https URL to open") }),
-              execute: async ({ url }) => probe(url),
+              execute: async ({ url }) => budget.take(await probe(url)),
             }),
           },
-          stopWhen: isStepCount(8),
+          stopWhen: [isStepCount(RESEARCH_STEPS), budget.done],
         });
 
         for await (const part of research.fullStream) {
@@ -83,13 +90,24 @@ export async function POST(req: Request) {
           if (part.type === "tool-call") {
             const input = part.input as Record<string, unknown>;
             if (part.toolName === "search") {
-              const q = (input.search_queries as string[] | undefined)?.join(" · ") ?? (input.objective as string | undefined) ?? "";
+              const q = (input.query as string | undefined) ?? (input.search_queries as string[] | undefined)?.join(" · ") ?? (input.objective as string | undefined) ?? "";
               send({ type: "search", query: q });
             } else if (part.toolName === "probe") {
               send({ type: "probe", url: input.url });
+            } else if (part.toolName === "read") {
+              send({ type: "read", url: input.url });
             }
+          } else if (part.type === "tool-result" && (part.output as { note?: string } | undefined)?.note) {
+            send({ type: "status", phase: "research", message: "Research budget reached; writing up." });
+          } else if (part.type === "tool-result" && part.toolName === "read") {
+            const r = part.output as Awaited<ReturnType<typeof readPage>>;
+            trail.push(`READ ${r.url} status ${r.status ?? "-"}${r.error ? ` error ${r.error}` : ""}: ${r.text.slice(0, 600)}`);
+            if (r.text) send({ type: "source", url: r.url, title: r.title ?? r.url });
           } else if (part.type === "tool-result" && part.toolName === "probe") {
             const r = part.output as Awaited<ReturnType<typeof probe>>;
+            trail.push(
+              `PROBE ${r.requested} -> ${r.finalUrl ?? "-"} status ${r.status ?? "-"}${r.looksLikeLogin ? " (sign-in wall)" : ""}${r.title ? ` title "${r.title}"` : ""}${r.error ? ` error ${r.error}` : ""}`,
+            );
             send({
               type: "probe-result",
               url: r.requested,
@@ -99,21 +117,38 @@ export async function POST(req: Request) {
               error: r.error,
             });
           } else if (part.type === "tool-result" && part.toolName === "search") {
-            const out = part.output as { results?: { url: string; title?: string | null }[] } | undefined;
-            for (const r of out?.results?.slice(0, 4) ?? []) send({ type: "source", url: r.url, title: r.title ?? r.url });
+            const out = part.output as { results?: { url: string; title?: string | null; snippet?: string }[] } | undefined;
+            for (const r of out?.results?.slice(0, 4) ?? []) {
+              trail.push(`SEARCH HIT ${r.url} "${r.title ?? ""}" ${r.snippet ?? ""}`);
+              send({ type: "source", url: r.url, title: r.title ?? r.url });
+            }
           }
         }
-        const notes = await research.text;
+        const written = (await research.text).trim();
+        const notes = (
+          written.length > 200 ? written : `${written}\n\nRaw research trail (no notes were written; use only what these show):\n${trail.join("\n")}`
+        ).slice(0, NOTES_LIMIT);
 
         send({ type: "status", phase: "write", message: "Writing the guide…" });
-        const guide = streamObject({
-          model: gateway(WRITER_MODEL),
-          schema: GuideSchema,
-          system: WRITER_SYSTEM,
-          prompt: `Service: ${app}\n\nResearch notes:\n${notes}`,
-        });
-        for await (const partial of guide.partialObjectStream) send({ type: "partial", guide: partial });
-        const final = await guide.object;
+        const write = async () => {
+          const guide = streamObject({
+            model: writerModel(),
+            schema: GuideSchema,
+            /* The keyless endpoint only offers plain JSON mode, so the schema itself goes in the prompt there. */
+            system: PROVIDER === "free" ? `${WRITER_SYSTEM}\nJSON Schema to follow exactly (field names and enums):\n${GUIDE_JSON_SCHEMA}` : WRITER_SYSTEM,
+            prompt: `Service: ${app}\n\nResearch notes:\n${notes}`,
+          });
+          for await (const partial of guide.partialObjectStream) send({ type: "partial", guide: partial });
+          return guide.object;
+        };
+        let final;
+        try {
+          final = await write();
+        } catch (e) {
+          // Small models sometimes return JSON that misses the schema; one retry usually lands.
+          send({ type: "status", phase: "write", message: `Guide did not match the schema (${e instanceof Error ? e.message : "error"}); retrying once…` });
+          final = await write();
+        }
 
         send({ type: "status", phase: "verify", message: `Checking ${final.sources.length} source links…` });
         const checks = await Promise.all(final.sources.map((s) => linkStatus(s.url)));

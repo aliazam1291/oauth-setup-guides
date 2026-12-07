@@ -67,6 +67,42 @@ export async function probe(url: string, timeoutMs = 8000): Promise<ProbeResult>
   }
 }
 
+/**
+ * Read a page's text (docs, review policies, pricing) so the agent can source
+ * facts even when web search is unavailable. Same guards as probe: the URL is
+ * resolved through probe first, so redirects never reach a private host.
+ */
+export async function readPage(url: string, maxChars = 6000): Promise<{ url: string; status: number | null; title: string | null; text: string; error?: string }> {
+  const r = await probe(url);
+  if (!r.finalUrl || r.error || (r.status ?? 500) >= 400) {
+    return { url, status: r.status, title: r.title, text: "", error: r.error ?? `HTTP ${r.status}` };
+  }
+  try {
+    const res = await fetch(r.finalUrl, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(10_000),
+      headers: { "user-agent": "oauth-setup-guides/1.0 (research agent)", accept: "text/html,text/plain,*/*" },
+    });
+    const raw = (await res.text()).slice(0, 600_000);
+    const text = raw
+      .replace(/<(script|style|noscript|svg|nav|footer|header)[\s\S]*?<\/\1>/gi, " ")
+      .replace(/<(h[1-6]|li|p|tr|br|div)[^>]*>/gi, "\n")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&nbsp;/g, " ")
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&#39;|&#x27;/g, "'")
+      .replace(/&quot;/g, '"')
+      .replace(/[ \t]+/g, " ")
+      .replace(/\n\s*\n+/g, "\n")
+      .trim();
+    return { url: r.finalUrl, status: res.status, title: r.title, text: text.slice(0, maxChars) };
+  } catch (e) {
+    return { url, status: null, title: r.title, text: "", error: e instanceof Error ? e.message : "fetch failed" };
+  }
+}
+
 /** Light check used on every source after generation: does the link resolve? */
 export async function linkStatus(url: string): Promise<{ url: string; ok: boolean; status: number | null }> {
   const r = await probe(url, 6000);

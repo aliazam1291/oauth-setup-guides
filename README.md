@@ -16,12 +16,17 @@ npm install
 npm run dev
 ```
 
-The library works with no configuration. The live agent calls models through the [Vercel AI Gateway](https://vercel.com/docs/ai-gateway):
+The library works with no configuration. The live agent picks its model from the environment (`lib/models.ts`):
 
-- **On Vercel**: nothing to set. The deployment authenticates to the gateway with OIDC.
-- **Locally**: run `vercel link` then `vercel env pull` (gives a short-lived `VERCEL_OIDC_TOKEN`), or set `AI_GATEWAY_API_KEY` in `.env.local`.
+| Setting | Model | Needs |
+|---|---|---|
+| `GOOGLE_GENERATIVE_AI_API_KEY` set (recommended) | `gemini-3.8-flash` on Google's free tier | A key from [AI Studio](https://aistudio.google.com/apikey); no billing account |
+| `MODEL_PROVIDER=gateway` | `anthropic/claude-sonnet-5.5` via the [Vercel AI Gateway](https://vercel.com/docs/ai-gateway), with its Parallel search | Gateway credit on the Vercel team (OIDC on Vercel, `AI_GATEWAY_API_KEY` locally) |
+| nothing set | A keyless model from Pollinations | Nothing, but it is small, rate limited and capped at ~16k characters of prompt, so runs are budgeted tightly and can fail |
 
-Optional environment variables: `RESEARCH_MODEL` and `WRITER_MODEL` (default `anthropic/claude-sonnet-5.5`), `RUNS_PER_HOUR` (default 6 per IP).
+Web search is keyless (DuckDuckGo, then Bing) except on the gateway. The agent can also `read` official docs pages directly, so a throttled search engine does not stop it.
+
+Optional: `RESEARCH_MODEL` and `WRITER_MODEL` to override the model id, `RUNS_PER_HOUR` (default 6 per IP).
 
 No credentials are in this repository.
 
@@ -29,8 +34,9 @@ No credentials are in this repository.
 
 `app/api/generate/route.ts`, streamed to the browser as NDJSON so the reader watches the research happen:
 
-1. **Research** (`streamText`, up to 8 steps) with two tools:
-   - `search`: the gateway's Parallel web search, which is free in `fast` mode.
+1. **Research** (`streamText`, up to 10 steps, with a size and time budget so a run fits the 300 s function limit) with three tools:
+   - `search`: keyless web search (DuckDuckGo, then Bing), filtered to results that mention the app; or the gateway's Parallel search.
+   - `read`: the text of an official docs, review-policy or pricing page. Facts read here are *sourced*.
    - `probe`: fetches a URL with redirects followed by hand and reports where it landed, the HTTP status and whether it hit a sign-in wall (`lib/probe.ts`; https only, private hosts blocked). This is the agent's setup attempt, and the only thing it may label *tested*.
 2. **Write** (`streamObject` against `GuideSchema` in `lib/schema.ts`): the notes become a typed guide; the page renders it as it streams.
 3. **Verify**: every source URL is fetched. Failures are appended to the evidence as *uncertain*, so a dead link is visible rather than hidden.

@@ -62,6 +62,7 @@ export default function Generator() {
             else if (ev.type === "search") add("", `search  ${ev.query}`);
             else if (ev.type === "source") add("muted", `  found ${ev.url}`);
             else if (ev.type === "probe") add("", `open    ${ev.url}`);
+            else if (ev.type === "read") add("", `read    ${ev.url}`);
             else if (ev.type === "probe-result")
               add(
                 ev.error ? "warn" : ev.login ? "warn" : "ok",
