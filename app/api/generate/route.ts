@@ -3,7 +3,7 @@ import { z } from "zod";
 import { GuideSchema } from "@/lib/schema";
 import { library } from "@/lib/guides";
 import { probe, linkStatus } from "@/lib/probe";
-import { Budget, MODEL_LABEL, NOTES_LIMIT, RESEARCH_STEPS, readTool, researchModel, searchTool, writerModel } from "@/lib/models";
+import { Budget, CONTINUE_STEPS, MAX_RETRIES, MODEL_LABEL, NOTES_LIMIT, RESEARCH_STEPS, readTool, researchModel, searchTool, writerModel } from "@/lib/models";
 import type { readPage } from "@/lib/probe";
 import { PROVIDER, PROVIDER_OPTIONS } from "@/lib/models";
 
@@ -96,7 +96,7 @@ export async function POST(req: Request) {
           tools,
           stopWhen: [isStepCount(RESEARCH_STEPS), budget.done],
           providerOptions: PROVIDER_OPTIONS,
-          maxRetries: 1,
+          maxRetries: MAX_RETRIES,
           onStepFinish: (step: { finishReason: string; toolCalls: { toolName: string }[]; text: string }) =>
             console.log(
               `[research] ${app} step done: finish=${step.finishReason} tools=${step.toolCalls.map((t) => t.toolName).join(",") || "-"} text=${step.text.length}ch t=${Math.round((Date.now() - t0) / 1000)}s`,
@@ -167,6 +167,7 @@ export async function POST(req: Request) {
           const slug = app.toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split(/[./\s]/)[0];
           const second = streamText({
             ...common,
+            stopWhen: [isStepCount(CONTINUE_STEPS), budget.done],
             messages: [
               { role: "user", content: prompt },
               ...(await first.response).messages,
@@ -193,7 +194,7 @@ export async function POST(req: Request) {
             system: PROVIDER === "free" ? `${WRITER_SYSTEM}\nJSON Schema to follow exactly (field names and enums):\n${GUIDE_JSON_SCHEMA}` : WRITER_SYSTEM,
             prompt: `Service: ${app}\n\nResearch notes:\n${notes}`,
             providerOptions: PROVIDER_OPTIONS,
-            maxRetries: 1,
+            maxRetries: MAX_RETRIES,
             abortSignal: AbortSignal.timeout(140_000),
           });
           console.log(`[write] ${app} started t=${Math.round((Date.now() - t0) / 1000)}s notes=${notes.length}ch`);

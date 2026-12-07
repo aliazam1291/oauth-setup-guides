@@ -87,7 +87,11 @@ export class Budget {
 }
 
 export const NOTES_LIMIT = tight ? 6_500 : 40_000;
-export const RESEARCH_STEPS = tight ? 6 : 10;
+/* Gemini's free tier allows 15 requests a minute; each step is one request, so a run (6 + up to 5 + 1 writer) stays near it. */
+export const RESEARCH_STEPS = PROVIDER === "gateway" ? 10 : 6;
+export const CONTINUE_STEPS = 5;
+/* Backoff 2+4+8+16 s rides out a per-minute rate limit instead of failing the run. */
+export const MAX_RETRIES = PROVIDER === "gemini" ? 4 : 1;
 
 export function searchTool(budget: Budget, app: string) {
   if (PROVIDER === "gateway") return gateway.tools.parallelSearch({ mode: "fast", maxResults: 6 });
