@@ -5,7 +5,7 @@ import { library } from "@/lib/guides";
 import { probe, linkStatus } from "@/lib/probe";
 import { Budget, MODEL_LABEL, NOTES_LIMIT, RESEARCH_STEPS, readTool, researchModel, searchTool, writerModel } from "@/lib/models";
 import type { readPage } from "@/lib/probe";
-import { PROVIDER } from "@/lib/models";
+import { PROVIDER, PROVIDER_OPTIONS } from "@/lib/models";
 
 const GUIDE_JSON_SCHEMA = JSON.stringify(z.toJSONSchema(GuideSchema));
 
@@ -34,7 +34,7 @@ Work like an integrations engineer:
 3. Use the probe tool on the app-registration / developer-console URL (and any review or pricing page) to see what a signed-out developer actually hits. Probe results are your only "tested" evidence.
 4. Look for forum or blog reports of real-world wait times and rejection reasons; treat them as uncertain.
 
-Prefer official provider domains. Note the exact URL for every fact. If something is unclear or contradicted, say so instead of guessing.
+Do not write your notes until you have read at least two official provider pages and probed the app-registration console. Prefer official provider domains. Note the exact URL for every fact. If something is unclear or contradicted, say so instead of guessing.
 Finish with compact research notes: facts with URLs, what each probe showed, contradictions, and open questions.`;
 
 const WRITER_SYSTEM = `You turn research notes into a setup guide for developers. Be concrete and honest.
@@ -61,6 +61,7 @@ export async function POST(req: Request) {
       try {
         send({ type: "status", phase: "research", message: `Researching ${app}… (${MODEL_LABEL})` });
 
+        const t0 = Date.now();
         const budget = new Budget();
         /* What the tools returned, kept compact: the writer's fallback if the model hits the step cap before writing notes. */
         const trail: string[] = [];
@@ -79,6 +80,13 @@ export async function POST(req: Request) {
             }),
           },
           stopWhen: [isStepCount(RESEARCH_STEPS), budget.done],
+          providerOptions: PROVIDER_OPTIONS,
+          maxRetries: 1,
+          abortSignal: AbortSignal.timeout(110_000),
+          onStepFinish: (step) =>
+            console.log(
+              `[research] ${app} step done: finish=${step.finishReason} tools=${step.toolCalls.map((t) => t.toolName).join(",") || "-"} text=${step.text.length}ch t=${Math.round((Date.now() - t0) / 1000)}s`,
+            ),
         });
 
         for await (const part of research.fullStream) {
@@ -137,7 +145,11 @@ export async function POST(req: Request) {
             /* The keyless endpoint only offers plain JSON mode, so the schema itself goes in the prompt there. */
             system: PROVIDER === "free" ? `${WRITER_SYSTEM}\nJSON Schema to follow exactly (field names and enums):\n${GUIDE_JSON_SCHEMA}` : WRITER_SYSTEM,
             prompt: `Service: ${app}\n\nResearch notes:\n${notes}`,
+            providerOptions: PROVIDER_OPTIONS,
+            maxRetries: 1,
+            abortSignal: AbortSignal.timeout(140_000),
           });
+          console.log(`[write] ${app} started t=${Math.round((Date.now() - t0) / 1000)}s notes=${notes.length}ch`);
           for await (const partial of guide.partialObjectStream) send({ type: "partial", guide: partial });
           return guide.object;
         };

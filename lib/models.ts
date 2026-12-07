@@ -47,6 +47,10 @@ function model(id: string | undefined): LanguageModel {
   return pollinations(name);
 }
 
+/** Gemini thinks at length by default; for a research loop under a 300 s cap, low is plenty. */
+export const PROVIDER_OPTIONS =
+  PROVIDER === "gemini" ? { google: { thinkingConfig: { thinkingLevel: (process.env.THINKING_LEVEL ?? "low") as "low" } } } : undefined;
+
 export const researchModel = () => model(process.env.RESEARCH_MODEL);
 export const writerModel = () => model(process.env.WRITER_MODEL);
 export const MODEL_LABEL = `${PROVIDER}: ${process.env.RESEARCH_MODEL ?? DEFAULTS[PROVIDER]}`;

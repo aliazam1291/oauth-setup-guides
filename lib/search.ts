@@ -79,10 +79,18 @@ function relevant(hits: SearchHit[], app: string): SearchHit[] {
     .replace(/^www\./, "")
     .split(/[^a-z0-9]+/)
     .filter((w) => w.length > 1 && !["com", "io", "app", "the"].includes(w));
-  if (!words.length) return hits;
+  const social = /(^|\.)(linkedin|facebook|instagram|twitter|tiktok|pinterest|youtube|crunchbase|zoominfo|glassdoor)\.com$/i;
+  const developerish = /developer|docs|api|oauth|auth|app|integration|platform|marketplace|review|help|support|forum|community|blog|guide|scope|token|partner/i;
   return hits.filter((h) => {
+    let host = "";
+    try {
+      host = new URL(h.url).hostname;
+    } catch {
+      return false;
+    }
+    if (social.test(host)) return false;
     const hay = `${h.url} ${h.title}`.toLowerCase();
-    return words.some((w) => hay.includes(w));
+    return (!words.length || words.some((w) => hay.includes(w))) && developerish.test(hay);
   });
 }
 
